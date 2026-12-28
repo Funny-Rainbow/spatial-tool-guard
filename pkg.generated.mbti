@@ -1,0 +1,13 @@
+// Generated file, DON'T EDIT IT
+package "funny_rainbow/spatial_tool_guard"
+
+// Values
+pub fn validate(String, String) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

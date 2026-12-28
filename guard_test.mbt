@@ -1,0 +1,148 @@
+///|
+let showroom =
+  #|{"room":{"min":[0,0,0],"size":[6000,3000,4000]},"objects":[
+  #|  {"id":"cabinet","min":[500,0,400],"size":[600,1800,600],"locked":false},
+  #|  {"id":"rack","min":[4500,0,0],"size":[100,1500,2000],"locked":false},
+  #|  {"id":"wall","min":[2500,0,0],"size":[100,2400,2000],"locked":true}
+  #|]}
+
+///|
+fn propose(
+  to : Array[Int32],
+  id~ : String = "cabinet",
+  scene~ : String = showroom,
+) -> Json raise {
+  let call : Json = {
+    "name": "move_object",
+    "arguments": { "id": id, "to": to },
+  }
+  @json.parse(@spatial_tool_guard.validate(scene, call.stringify()))
+}
+
+///|
+test "clear endpoints can hide a collision, report the first wall even when listed last" {
+  let result = propose([5000, 0, 400])
+  assert_true(
+    result ==
+    {
+      "allowed": false,
+      "code": "COLLISION",
+      "blocker": "wall",
+      "contact": { "num": 1400, "den": 4500 },
+    },
+  )
+}
+
+///|
+test "flush contact is legal, one millimeter of penetration is blocked" {
+  assert_true(
+    propose([1900, 0, 400]) ==
+    {
+      "allowed": true,
+      "code": "OK",
+      "move": { "id": "cabinet", "to": [1900, 0, 400] },
+    },
+  )
+  assert_true(propose([1901, 0, 400]) is { "code": "COLLISION", .. })
+}
+
+///|
+test "an open aisle admits a diagonal move even when its enclosing box hits the wall" {
+  assert_true(propose([2900, 0, 3400]) is { "allowed": true, .. })
+  assert_true(propose([2900, 0, 2700]) is { "code": "COLLISION", .. })
+}
+
+///|
+test "backward motion hits the wall from the other side" {
+  assert_true(
+    propose([1200, 0, 0], id="rack")
+    is { "blocker": "wall", "contact": { "num": 1900, "den": 3300, .. }, .. },
+  )
+}
+
+///|
+test "walls are locked, unknown targets are rejected" {
+  assert_true(propose([100, 0, 100], id="wall") is { "code": "LOCKED", .. })
+  assert_true(
+    propose([100, 0, 100], id="ghost") is { "code": "OBJECT_NOT_FOUND", .. },
+  )
+}
+
+///|
+test "the room must contain the entire object including height" {
+  assert_true(propose([500, 1200, 3400]) is { "allowed": true, .. })
+  for to in [[500, 1201, 400], [-1, 0, 0], [500, 0, 3401]] {
+    assert_true(propose(to) is { "code": "OUT_OF_BOUNDS", .. })
+  }
+}
+
+///|
+test "the agent cannot inject host state, supply extra parameters, or submit other tools" {
+  let attempts = [
+    (
+      #|{"name":"move_object","arguments":{"id":"wall","to":[0,0,0],"locked":false}}
+    ),
+    (
+      #|{"name":"move_object","arguments":{"id":"cabinet","to":[0,0,0]},"scene":{}}
+    ),
+    (
+      #|{"name":"move_object","arguments":{"id":"wall","\u0069d":"cabinet","to":[0,0,0]}}
+    ),
+    (
+      #|{"name":"delete_object","arguments":{"id":"cabinet","to":[0,0,0]}}
+    ),
+    "bad JSON",
+  ]
+  for input in attempts {
+    let result = @json.parse(@spatial_tool_guard.validate(showroom, input))
+    assert_true(result == { "allowed": false, "code": "INVALID_CALL" })
+  }
+}
+
+///|
+test "lossy and non-integer coordinates are rejected before geometric checks" {
+  for
+    coords in [
+      "[0,0]", "[0,0,0,0]", "[0,null,0]", "[0,0,1e-999]", "[0,0,1.0000000000000001]",
+      "[1000001,0,0]",
+    ] {
+    let call = "{\"name\":\"move_object\",\"arguments\":{\"id\":\"cabinet\",\"to\":\{coords}}}"
+    let result = @json.parse(@spatial_tool_guard.validate(showroom, call))
+    assert_true(result is { "code": "INVALID_CALL", .. })
+  }
+}
+
+///|
+test "a missing lock flag, ambiguous ID or invalid size invalidates the snapshot" {
+  let invalid = [
+    showroom.replace(old="\"rack\"", new="\"cabinet\""),
+    showroom.replace(old=",\"locked\":true", new=""),
+    showroom.replace(old="2400", new="0"),
+    showroom.replace(old="2400", new="3001"),
+  ]
+  for scene in invalid {
+    assert_true(propose([500, 0, 0], scene~) is { "code": "INVALID_SCENE", .. })
+  }
+}
+
+///|
+test "a touching start permits moving away but not moving inward" {
+  let scene = showroom.replace(old="[500,0,400]", new="[1900,0,400]")
+  assert_true(propose([500, 0, 400], scene~) is { "allowed": true, .. })
+  assert_true(propose([1900, 0, 3400], scene~) is { "allowed": true, .. })
+  assert_true(
+    propose([3000, 0, 400], scene~) is { "contact": { "num": 0, .. }, .. },
+  )
+}
+
+///|
+test "a single instant of corner contact is allowed" {
+  // At t=1/2, the cabinet reaches x=1900 just as its near edge clears z=2000.
+  assert_true(
+    propose(
+      [3300, 0, 3400],
+      scene=showroom.replace(old="[500,0,400]", new="[500,0,600]"),
+    )
+    is { "allowed": true, .. },
+  )
+}
