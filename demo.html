@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spatial Tool Guard · 移动预检</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f4ee;color:#152c2a;font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif}main{max-width:1120px;margin:auto;padding:4vh 4vw}header,.strip,nav,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,.strip{justify-content:space-between}header{border-bottom:1px solid #b8c6bf;padding-bottom:18px;font-weight:700;font-size:19px}small,.strip,code,pre,output{font:13px/1.6 ui-monospace,Consolas,monospace}small{letter-spacing:1px}h1{font-size:clamp(26px,4vw,44px);letter-spacing:-1px;margin:28px 0 2px}p{margin:0 0 22px;color:#475c58}button{font:inherit;cursor:pointer;padding:7px 16px;border:1px solid #acbcb5;border-radius:30px;color:inherit;background:transparent}button[aria-pressed=true]{background:#163d37;color:white;border-color:#163d37}button:hover{border-color:#163d37}section{display:grid;grid-template-columns:1.55fr 1fr;margin-top:20px;background:white;border:1px solid #ccd5ce;border-radius:16px;overflow:hidden}article,aside{padding:22px;min-width:0}aside{background:#122e2b;color:#f1f5ed;--tone:#ff9b7e}aside.ok{--tone:#93edba}aside p{color:#cfddd9;font-size:15px;min-height:3.2em;margin:6px 0 18px}aside .strip{color:#bdcec9}strong{display:block;font-size:26px;margin-top:10px;color:var(--tone)}svg{display:block;width:100%;height:auto;margin:10px auto}svg text{font:14px system-ui}label{display:flex;justify-content:space-between;margin-top:16px}input{width:100%;accent-color:#158677;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:16px 0 0;padding-top:13px;border-top:1px solid #41615b;color:#e3f4ee}.legend{font-size:13px;justify-content:center;color:#4b625d}.legend i{display:inline-block;width:10px;height:10px;margin-right:5px;background:#205fa3}.legend i.wall{background:#445954}.legend i.dest{background:white;border:2px dashed #71857c}footer{font-size:13px;color:#59716b;margin-top:16px}@media(max-width:760px){section{grid-template-columns:1fr}article,aside{padding:16px}nav{gap:6px}button{padding:6px 12px}aside p{min-height:0}}
+</style>
+<main>
+<header><span>◈ &nbsp; Spatial Tool Guard</span><small>MOONBIT &nbsp; / &nbsp; 01</small></header>
+<h1>柜子能沿直线移到这里吗？</h1>
+<p>选一条路线或调整目标坐标，查看 AI 的移动请求会在哪一步被拦截。</p>
+<nav aria-label="预设路线"><button data-x="5000" data-z="400">穿过隔墙</button><button data-x="1900" data-z="400">刚好贴墙</button><button data-x="2900" data-z="3400">斜向绕开</button><button data-x="5600" data-z="3000">超出房间</button></nav>
+<section><article><div class="strip"><b>展厅俯视图</b><span>6 × 4 m &nbsp; / &nbsp; XZ</span></div>
+<svg viewBox="-15 -15 655 430" role="img" aria-label="柜子、固定隔墙和目标位置的俯视图">
+<defs><pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse"><rect width="50" height="50" fill="#f4f8f6" stroke="#d7e2dd" stroke-width="1"/></pattern></defs>
+<rect width="600" height="400" fill="url(#grid)" stroke="#8da89e" stroke-width="2"/>
+<rect x="250" width="10" height="200" fill="#445954"/><text x="272" y="25" fill="#445954">隔墙</text>
+<rect x="50" y="40" width="60" height="60" rx="4" fill="#205fa3"/><text x="80" y="75" text-anchor="middle" fill="white">柜子</text>
+<line id="route" x1="80" y1="70" stroke-width="3" stroke-dasharray="6 5"/>
+<rect id="dest" width="60" height="60" rx="4" stroke-dasharray="7 4" stroke-width="3" fill-opacity=".14"/>
+<g id="hit"><rect width="60" height="60" stroke="#c23a21" fill="#ff744d" fill-opacity=".18" stroke-width="2"/><circle cx="30" cy="30" r="8" fill="#c23a21" stroke="white" stroke-width="3"/></g>
+</svg>
+<div class="legend"><span><i></i>起点</span><span><i class="wall"></i>隔墙</span><span><i class="dest"></i>目标</span><span id="contactKey">● 首次接触时的柜子</span></div></article>
+<aside id="panel" aria-live="polite"><div class="strip"><span>move_object</span><span id="code"></span></div><strong id="status"></strong><p id="note"></p>
+<label for="x">目标 X <output id="xval"></output></label><input type="range" id="x" min="0" max="5700" step="1" value="5000">
+<label for="z">目标 Z <output id="zval"></output></label><input type="range" id="z" min="0" max="3400" step="1" value="400">
+<pre id="request"></pre><pre id="result"></pre></aside></section>
+<footer>坐标取包围盒最小角，单位为毫米。柜子高 1.8 m，隔墙高 2.4 m。每次校验都从同一场景开始。</footer>
+</main>
+<script type="module">
+import {validate} from './_build/js/release/build/spatial_tool_guard.js';
+const scene = JSON.stringify({room:{min:[0,0,0],size:[6000,3000,4000]},objects:[
+  {id:'cabinet',min:[500,0,400],size:[600,1800,600],locked:false},
+  {id:'wall',min:[2500,0,0],size:[100,2400,2000],locked:true}
+]});
+const el = id => document.getElementById(id);
+const buttons = document.querySelectorAll('nav button');
+function update(){
+  const x=Number(el('x').value), z=Number(el('z').value);
+  const call={name:'move_object',arguments:{id:'cabinet',to:[x,0,z]}};
+  const d=JSON.parse(validate(scene,JSON.stringify(call)));
+  const color=d.allowed?'#008264':'#c23a21';
+  for(const b of buttons) b.setAttribute('aria-pressed',Number(b.dataset.x)===x && Number(b.dataset.z)===z);
+  el('xval').textContent=x+' mm'; el('zval').textContent=z+' mm';
+  el('panel').classList.toggle('ok',d.allowed);
+  el('code').textContent=d.code;
+  el('status').textContent=d.allowed?'允许移动':d.contact?'拦截穿墙':'拦截越界';
+  el('note').textContent=d.allowed?'柜子沿整条路线都在房间内，且与隔墙没有体积重叠。':'柜子的右侧超出房间边界 '+(x+600-6000)+' 毫米。';
+  el('dest').setAttribute('x',x/10); el('dest').setAttribute('y',z/10);
+  el('dest').setAttribute('fill',color); el('dest').setAttribute('stroke',color);
+  el('route').setAttribute('x2',x/10+30); el('route').setAttribute('y2',z/10+30);
+  el('route').setAttribute('stroke',color);
+  el('hit').style.display=d.contact?'':'none'; el('contactKey').hidden=!d.contact;
+  if(d.contact){
+    const t=d.contact.num/d.contact.den;
+    el('hit').setAttribute('transform','translate('+(50+(x-500)*t/10)+' '+(40+(z-400)*t/10)+')');
+    el('note').textContent='走到全程的 '+(t*100).toFixed(1)+'% 时，柜子首次接触隔墙。继续沿直线移动就会穿入墙体。';
+  }
+  el('request').textContent='请求  '+JSON.stringify(call);
+  el('result').textContent='结果  '+JSON.stringify(d);
+}
+for(const b of buttons) b.onclick=()=>{el('x').value=b.dataset.x;el('z').value=b.dataset.z;update()};
+for(const axis of ['x','z']) el(axis).oninput=update;
+update();
+</script>
+</html>
