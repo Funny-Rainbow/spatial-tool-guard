@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install MoonBit CLI
+        shell: bash
+        run: |
+          curl --fail --show-error --silent --location \
+            https://cli.moonbitlang.com/install/unix.sh \
+            --output /tmp/install-moonbit.sh
+          bash /tmp/install-moonbit.sh
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Show toolchain versions
+        run: |
+          moon version
+          moonc -v
+          node --version
+
+      - name: Update package index
+        run: moon update
+
+      - name: Test Wasm GC target
+        run: moon test --target wasm-gc
+
+      - name: Test JavaScript target
+        run: moon test --target js
