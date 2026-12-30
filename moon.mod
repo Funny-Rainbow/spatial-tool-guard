@@ -7,3 +7,4 @@ readme = "README.md"
 repository = "https://github.com/Funny-Rainbow/spatial-tool-guard"
 
 description = "Preflight checks for agent-proposed translations of 3D objects."
+license = "Apache-2.0"
