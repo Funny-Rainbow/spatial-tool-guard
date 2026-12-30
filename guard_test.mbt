@@ -146,3 +146,98 @@ test "a single instant of corner contact is allowed" {
     is { "allowed": true, .. },
   )
 }
+
+
+///|
+test "an initially overlapping object cannot move out of the obstacle" {
+  let scene = showroom.replace(old="[500,0,400]", new="[2450,0,400]")
+  assert_true(
+    propose([500, 0, 400], scene~) ==
+    {
+      "allowed": false,
+      "code": "COLLISION",
+      "blocker": "wall",
+      "contact": { "num": 0, "den": 1 },
+    },
+  )
+}
+
+///|
+test "a stationary move is allowed only when the target is not overlapping" {
+  assert_true(
+    propose([500, 0, 400]) ==
+    {
+      "allowed": true,
+      "code": "OK",
+      "move": { "id": "cabinet", "to": [500, 0, 400] },
+    },
+  )
+  let scene = showroom.replace(old="[500,0,400]", new="[2450,0,400]")
+  assert_true(
+    propose([2450, 0, 400], scene~) ==
+    {
+      "allowed": false,
+      "code": "COLLISION",
+      "blocker": "wall",
+      "contact": { "num": 0, "den": 1 },
+    },
+  )
+}
+
+///|
+test "vertical motion reports Y-axis contact and allows stopping flush" {
+  let scene =
+    #|{"room":{"min":[0,0,0],"size":[1000,3000,1000]},"objects":[
+    #|  {"id":"cabinet","min":[100,0,100],"size":[200,200,200],"locked":false},
+    #|  {"id":"shelf","min":[0,1000,0],"size":[1000,100,1000],"locked":true}
+    #|]}
+  assert_true(
+    propose([100, 800, 100], scene~) ==
+    {
+      "allowed": true,
+      "code": "OK",
+      "move": { "id": "cabinet", "to": [100, 800, 100] },
+    },
+  )
+  assert_true(
+    propose([100, 2000, 100], scene~) ==
+    {
+      "allowed": false,
+      "code": "COLLISION",
+      "blocker": "shelf",
+      "contact": { "num": 800, "den": 2000 },
+    },
+  )
+}
+
+///|
+test "simultaneous hits select the first obstacle in scene order" {
+  let scene =
+    #|{"room":{"min":[0,0,0],"size":[1000,1000,1000]},"objects":[
+    #|  {"id":"cabinet","min":[0,0,0],"size":[100,200,100],"locked":false},
+    #|  {"id":"first","min":[400,0,0],"size":[100,100,100],"locked":true},
+    #|  {"id":"second","min":[400,100,0],"size":[100,100,100],"locked":true}
+    #|]}
+  assert_true(
+    propose([800, 0, 0], scene~) ==
+    {
+      "allowed": false,
+      "code": "COLLISION",
+      "blocker": "first",
+      "contact": { "num": 300, "den": 800 },
+    },
+  )
+  let reordered = scene
+    .replace(old="\"first\"", new="\"temporary\"")
+    .replace(old="\"second\"", new="\"first\"")
+    .replace(old="\"temporary\"", new="\"second\"")
+  assert_true(
+    propose([800, 0, 0], scene=reordered) ==
+    {
+      "allowed": false,
+      "code": "COLLISION",
+      "blocker": "second",
+      "contact": { "num": 300, "den": 800 },
+    },
+  )
+}
