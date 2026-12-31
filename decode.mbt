@@ -115,3 +115,34 @@ fn read_move(raw : String) -> Move? {
   }
   Some({ id, to, })
 }
+
+///|
+/// Zero denotes a malformed envelope; otherwise errors identify a 1-based entry.
+fn read_moves(raw : String) -> Result[Array[Move], Int32] {
+  guard raw.length() <= 1048576 &&
+    read_json(raw) is Some(value) &&
+    value is Object(fields) &&
+    fields.length() == 2 &&
+    value is { "name": "move_objects", "arguments": Object(args) as body, .. } &&
+    args.length() == 1 &&
+    body is { "moves": Array(entries), .. } &&
+    entries.length() > 0 &&
+    entries.length() <= 4096 else {
+    return Err(0)
+  }
+  let ids : Map[String, Bool] = Map([])
+  let moves = []
+  for i in 0..<entries.length() {
+    guard entries[i] is Object(props) &&
+      props.length() == 2 &&
+      entries[i] is { "id": String(id), "to": coords, .. } &&
+      valid_id(id) &&
+      !ids.contains(id) &&
+      vector(coords) is Some(to) else {
+      return Err(i + 1)
+    }
+    ids[id] = true
+    moves.push(Move::{ id, to, })
+  }
+  Ok(moves)
+}

@@ -147,7 +147,6 @@ test "a single instant of corner contact is allowed" {
   )
 }
 
-
 ///|
 test "an initially overlapping object cannot move out of the obstacle" {
   let scene = showroom.replace(old="[500,0,400]", new="[2450,0,400]")
@@ -240,4 +239,123 @@ test "simultaneous hits select the first obstacle in scene order" {
       "contact": { "num": 300, "den": 800 },
     },
   )
+}
+
+///|
+fn batch(entries : Json, scene~ : String = showroom) -> Json raise {
+  let call : Json = {
+    "name": "move_objects",
+    "arguments": { "moves": entries },
+  }
+  @json.parse(@spatial_tool_guard.validate(scene, call.stringify()))
+}
+
+///|
+test "batch allows all legal moves and returns only a complete normalized batch" {
+  let moves : Json = [
+    { "id": "cabinet", "to": [1900, 0, 400] },
+    { "id": "rack", "to": [4600, 0, 0] },
+  ]
+  assert_true(batch(moves) == { "allowed": true, "code": "OK", "moves": moves })
+}
+
+///|
+test "batch rejects the whole request when the second move crosses a wall" {
+  assert_true(
+    batch([
+      { "id": "rack", "to": [4600, 0, 0] },
+      { "id": "cabinet", "to": [5000, 0, 400] },
+    ]) ==
+    {
+      "allowed": false,
+      "code": "COLLISION",
+      "index": 2,
+      "blocker": "wall",
+      "contact": { "num": 1400, "den": 4500 },
+    },
+  )
+}
+
+///|
+let batch_scene =
+  #|{"room":{"min":[0,0,0],"size":[1000,1000,1000]},"objects":[
+  #|{"id":"a","min":[0,0,0],"size":[100,100,100],"locked":false},
+  #|{"id":"b","min":[300,0,0],"size":[100,100,100],"locked":false}]}
+
+///|
+test "batch uses final peer positions for overlap and allows vacated positions" {
+  assert_true(
+    batch(
+      [{ "id": "a", "to": [500, 0, 0] }, { "id": "b", "to": [599, 0, 0] }],
+      scene=batch_scene,
+    ) ==
+    {
+      "allowed": false,
+      "code": "COLLISION",
+      "index": 1,
+      "blocker": "b",
+      "contact": { "num": 1, "den": 1 },
+    },
+  )
+  for to in [[0, 0, 0], [600, 0, 0]] {
+    assert_true(
+      batch(
+        [{ "id": "a", "to": [300, 0, 0] }, { "id": "b", "to": to }],
+        scene=batch_scene,
+      )
+      is { "allowed": true, .. },
+    )
+  }
+}
+
+///|
+test "batch rejects duplicate ids and empty arrays before scene parsing" {
+  assert_true(
+    batch(
+      [{ "id": "a", "to": [0, 0, 0] }, { "id": "a", "to": [100, 0, 0] }],
+      scene="bad",
+    ) ==
+    { "allowed": false, "code": "INVALID_CALL", "index": 2 },
+  )
+  assert_true(batch([]) == { "allowed": false, "code": "INVALID_CALL" })
+}
+
+///|
+test "batch preserves entry order and existing denial precedence" {
+  assert_true(
+    batch([
+      { "id": "wall", "to": [-1, 0, 0] },
+      { "id": "ghost", "to": [0, 0, 0] },
+    ]) ==
+    { "allowed": false, "code": "LOCKED", "index": 1 },
+  )
+  assert_true(
+    batch([{ "id": "ghost", "to": [0, 0, 0] }]) ==
+    { "allowed": false, "code": "OBJECT_NOT_FOUND", "index": 1 },
+  )
+  assert_true(
+    batch([{ "id": "cabinet", "to": [-1, 0, 0] }]) ==
+    { "allowed": false, "code": "OUT_OF_BOUNDS", "index": 1 },
+  )
+  assert_true(
+    batch([{ "id": "cabinet", "to": [0, 0, 0] }], scene="bad") ==
+    { "allowed": false, "code": "INVALID_SCENE" },
+  )
+}
+
+///|
+test "batch parsing rejects extra fields duplicate keys and fractional spelling" {
+  for
+    raw in [
+      "{\"moves\":[],\"extra\":true}", "{\"moves\":[{\"id\":\"a\",\"to\":[0,0,1e-999]}]}",
+      "{\"moves\":[{\"id\":\"a\",\"to\":[0,0,0],\"locked\":false}]}", "{\"moves\":[{\"id\":\"a\",\"id\":\"b\",\"to\":[0,0,0]}]}",
+    ] {
+    let result = @json.parse(
+      @spatial_tool_guard.validate(
+        batch_scene,
+        "{\"name\":\"move_objects\",\"arguments\":\{raw}}",
+      ),
+    )
+    assert_true(result is { "allowed": false, "code": "INVALID_CALL", .. })
+  }
 }
