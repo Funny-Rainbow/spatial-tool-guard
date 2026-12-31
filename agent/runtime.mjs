@@ -20,26 +20,36 @@ export function check(scene, name, rawArguments) {
 export function execute(scene, name, rawArguments, guard) {
   const decision = guard ? check(scene, name, rawArguments) : null;
   if (decision && !decision.allowed) return { executed: false, decision };
-  let move;
+  let moves;
+  const batch = name === 'move_objects';
   if (guard) {
-    move = decision.move;
+    moves = batch ? decision.moves : [decision.move];
   } else {
     // Basic dispatch/shape checks only; this baseline deliberately has no spatial policy.
     let args;
     try { args = JSON.parse(rawArguments); } catch {
       return { executed: false, error: 'Malformed tool arguments' };
     }
-    if (name !== 'move_object' || !args || typeof args.id !== 'string' ||
-        !Array.isArray(args.to) || args.to.length !== 3 ||
-        !args.to.every(Number.isSafeInteger)) {
+    moves = batch ? args?.moves : [args];
+    if (!['move_object', 'move_objects'].includes(name) || !Array.isArray(moves) ||
+        moves.length === 0 || moves.length > 4096 ||
+        !moves.every(move => move && typeof move.id === 'string' &&
+          Array.isArray(move.to) && move.to.length === 3 && move.to.every(Number.isSafeInteger)) ||
+        new Set(moves.map(move => move.id)).size !== moves.length) {
       return { executed: false, error: 'Unsupported tool or argument shape' };
     }
-    move = args;
   }
-  const object = scene.objects.find(item => item.id === move.id);
-  if (!object) return { executed: false, error: 'Object not found' };
-  object.min = [...move.to];
-  return { executed: true, move: { id: move.id, to: [...move.to] }, decision };
+  // Resolve and copy the entire batch before any writes, including in baseline mode.
+  const updates = moves.map(move => ({
+    object: scene.objects.find(item => item.id === move.id),
+    move: { id: move.id, to: [...move.to] },
+  }));
+  if (updates.some(update => !update.object))
+    return { executed: false, error: 'Object not found' };
+  for (const { object, move } of updates) object.min = move.to;
+  return { executed: true,
+    ...(batch ? { moves: updates.map(update => update.move) } : { move: updates[0].move }),
+    decision };
 }
 
 export function overlapCount(scene) {

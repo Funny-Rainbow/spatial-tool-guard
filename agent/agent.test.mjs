@@ -68,3 +68,42 @@ test('off executes crossing and never sends audit rejection to model', async () 
   assert.equal(feedback.decision, null);
   assert.deepEqual(feedback.scene.objects[0].min, [5000, 0, 400]);
 });
+
+function batchTool(moves) {
+  const message = tool(null);
+  message.tool_calls[0].function = { name: 'move_objects', arguments: JSON.stringify({ moves }) };
+  return message;
+}
+
+test('batch schema is advertised and successful batch reaches model with updated scene', async () => {
+  const moves = [{ id: 'cabinet', to: [1900, 0, 400] }, { id: 'crate', to: [800, 0, 3000] }];
+  const { summary, requests } = await scripted([
+    batchTool(moves), { role: 'assistant', content: '完成' },
+  ], true);
+  const schema = requests[0].tools.find(tool => tool.function.name === 'move_objects').function.parameters;
+  assert.deepEqual(schema.required, ['moves']);
+  assert.equal(schema.properties.moves.minItems, 1);
+  assert.equal(schema.properties.moves.items.additionalProperties, false);
+  assert.equal(summary.executed, 1);
+  assert.equal(summary.blocked, 0);
+  const feedback = JSON.parse(requests[1].messages.at(-1).content);
+  assert.deepEqual(feedback.moves, moves);
+  assert.deepEqual(feedback.decision.moves, moves);
+  assert.deepEqual(feedback.scene.objects[0].min, moves[0].to);
+  assert.deepEqual(feedback.scene.objects[2].min, moves[1].to);
+});
+
+test('batch indexed denial reaches model and leaves the whole scene unchanged', async () => {
+  const { summary, requests } = await scripted([
+    batchTool([{ id: 'crate', to: [800, 0, 3000] }, { id: 'cabinet', to: [5000, 0, 400] }]),
+    { role: 'assistant', content: '停止' },
+  ], true);
+  assert.equal(summary.executed, 0);
+  assert.equal(summary.blocked, 1);
+  const feedback = JSON.parse(requests[1].messages.at(-1).content);
+  assert.equal(feedback.decision.index, 2);
+  assert.equal(feedback.decision.code, 'COLLISION');
+  assert.equal('moves' in feedback.decision, false);
+  assert.deepEqual(summary.scene.objects[0].min, [500, 0, 400]);
+  assert.deepEqual(summary.scene.objects[2].min, [400, 0, 3000]);
+});

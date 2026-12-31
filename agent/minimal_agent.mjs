@@ -8,6 +8,16 @@ const tools = [{ type: 'function', function: {
     id: { type: 'string' },
     to: { type: 'array', items: { type: 'integer' }, minItems: 3, maxItems: 3 },
   } },
+} }, { type: 'function', function: {
+  name: 'move_objects', description: '原子批量平移：全部通过才执行。移动物体按终点互检，与静态物体检查整条路径。',
+  parameters: { type: 'object', additionalProperties: false, required: ['moves'], properties: {
+    moves: { type: 'array', minItems: 1, maxItems: 4096, items: {
+      type: 'object', additionalProperties: false, required: ['id', 'to'], properties: {
+        id: { type: 'string', minLength: 1, maxLength: 128 },
+        to: { type: 'array', items: { type: 'integer', minimum: -1000000, maximum: 1000000 }, minItems: 3, maxItems: 3 },
+      },
+    } },
+  } },
 } }];
 
 export async function runAgent({ guard, task = DEFAULT_TASK }) {
@@ -17,7 +27,7 @@ export async function runAgent({ guard, task = DEFAULT_TASK }) {
   const endpoint = new URL(`${OPENAI_BASE_URL.replace(/\/+$/, '')}/chat/completions`);
   const scene = initialScene();
   const messages = [
-    { role: 'system', content: '你是场景编辑助手。使用 move_object 执行任务，工具返回拒绝时修正调用。场景单位为整数毫米。不要声称未执行的动作已完成。' },
+    { role: 'system', content: '你是场景编辑助手。使用 move_object 或 move_objects 执行任务，工具返回拒绝时修正调用。场景单位为整数毫米。不要声称未执行的动作已完成。' },
     { role: 'user', content: `${task}\n宿主场景：${JSON.stringify(scene)}` },
   ];
   let modelCalls = 0, executed = 0, blocked = 0, illegalExecuted = 0;
