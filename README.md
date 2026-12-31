@@ -10,12 +10,14 @@
 
 需要 [MoonBit](https://www.moonbitlang.com/download/) 和 Node.js 22.7+，无第三方依赖。
 
-    moon test --target wasm-gc
-    moon test --target js
-    moon build --target js --release
-    node demo.mjs
+```sh
+moon test --target wasm-gc
+moon test --target js
+moon build --target js --release
+node demo.mjs
+```
 
-demo.mjs 会生成 _build/spatial-tool-guard.html，浏览器打开即可拖动坐标看判定变化。四个预设：
+`demo.mjs` 会生成 `_build/spatial-tool-guard.html`，浏览器打开即可拖动坐标看判定变化。四个预设：
 
 | 目标 [x, y, z]（mm） | 结果 | 说明 |
 | --- | --- | --- |
@@ -26,9 +28,30 @@ demo.mjs 会生成 _build/spatial-tool-guard.html，浏览器打开即可拖动�
 
 ## 接入方式
 
-一个函数，两个 JSON 字符串进、一个 JSON 字符串出。示例见 docs/接入指南.md。contact 是首次接触占整条路径的比例。把目标改到接触位置 [1900,0,400] 重新校验即通过。宿主只在 allowed 为真、且快照版本未变时执行返回的 move；版本对不上就重新取快照再校验。
+一个函数，两个 JSON 字符串进、一个 JSON 字符串出：
+
+```js
+import { validate } from './_build/js/release/build/spatial_tool_guard.js'
+
+const scene = {
+  room: { min: [0, 0, 0], size: [6000, 3000, 4000] },
+  objects: [
+    { id: 'cabinet', min: [500, 0, 400], size: [600, 1800, 600], locked: false },
+    { id: 'wall', min: [2500, 0, 0], size: [100, 2400, 2000], locked: true }
+  ]
+}
+const call = '{"name":"move_object","arguments":{"id":"cabinet","to":[5000,0,400]}}'
+console.log(JSON.parse(validate(JSON.stringify(scene), call)))
+// {"allowed":false,"code":"COLLISION","blocker":"wall","contact":{"num":1400,"den":4500}}
+```
+
+`contact` 是首次接触占整条路径的比例。把目标改到接触位置 `[1900,0,400]` 重新校验即通过。宿主只在 `allowed` 为真、且快照版本未变时执行返回的 `move`；版本对不上就重新取快照再校验。细节见 [接入指南](docs/接入指南.md)。
 
 请求原文建议原样传入，不要先解析再序列化——重复键、小数、指数写法这类问题，校验器靠原文才能识别。
+
+## 批量原子移动
+
+同一 `validate` 接口新增 `move_objects`：`arguments` 为 `{"moves":[{"id":"cabinet","to":[1900,0,400]},…]}`。全部通过才返回完整 `moves`；任一失败整批拒绝，条目错误以从 1 开始的 `index` 标明。批内物体按移动后终点互检，与未移动物体检测完整路径；不检查批内物体运动途中的相撞。原有单物体行为不变，下文单物体边界仍适用；批量协议与事务要求见 [接入指南](docs/接入指南.md#批量原子移动-move_objects)。
 
 ## 有它和没它，差多少
 
@@ -41,9 +64,9 @@ demo.mjs 会生成 _build/spatial-tool-guard.html，浏览器打开即可拖动�
 
 ## 约定与边界
 
-- 世界坐标，整数毫米，[X, Y, Z]；min 和 to 都是包围盒最小角。分量绝对值上限 1,000,000，尺寸须为正；小数和指数记法直接拒绝。
+- 世界坐标，整数毫米，`[X, Y, Z]`；`min` 和 `to` 都是包围盒最小角。分量绝对值上限 1,000,000，尺寸须为正；小数和指数记法直接拒绝。
 - 场景最多 4096 个物体，ID 不可重复；每个物体必须完全在房间内，锁定状态由宿主给出。
-- 判定顺序：请求解析 → 场景解析 → 目标存在 → 锁定 → 边界 → 路径碰撞。错误码：INVALID_CALL、INVALID_SCENE、OBJECT_NOT_FOUND、LOCKED、OUT_OF_BOUNDS、COLLISION、OK。拒绝时不返回可执行的 move。
+- 判定顺序：请求解析 → 场景解析 → 目标存在 → 锁定 → 边界 → 路径碰撞。错误码：`INVALID_CALL`、`INVALID_SCENE`、`OBJECT_NOT_FOUND`、`LOCKED`、`OUT_OF_BOUNDS`、`COLLISION`、`OK`。拒绝时不返回可执行的 `move`。
 - 贴面、贴边、触角都允许，只禁止正体积重叠；初始已重叠的物体不许移动；同时命中多个障碍时报场景顺序靠前的那个。
 - 当前范围：静态场景、单个轴对齐包围盒、直线平移。旋转、缩放、重力、支撑、多物体同时移动不在检查范围内；复杂网格用外包盒近似可能误报。
 
